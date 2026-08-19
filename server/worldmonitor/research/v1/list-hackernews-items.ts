@@ -14,7 +14,10 @@ import type {
 
 import { CHROME_UA, clampInt } from '../../../_shared/constants';
 import { cachedFetchJson } from '../../../_shared/redis';
+import { logEmptyResult, logHandlerFailure, logUpstreamFailure } from '../../../_shared/observability';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
 
+const SCOPE = 'research:list-hackernews-items';
 const REDIS_CACHE_KEY = 'research:hackernews:v1';
 const REDIS_CACHE_TTL = 600; // 10 min
 
@@ -36,10 +39,16 @@ async function fetchHackernewsItems(req: ListHackernewsItemsRequest): Promise<Ha
     signal: AbortSignal.timeout(10000),
   });
 
-  if (!idsResponse.ok) return [];
+  if (!idsResponse.ok) {
+    logUpstreamFailure(SCOPE, `Hacker News ${feedType}stories`, new Error(`HTTP ${idsResponse.status}`));
+    return [];
+  }
 
   const allIds: unknown = await idsResponse.json();
-  if (!Array.isArray(allIds)) return [];
+  if (!Array.isArray(allIds)) {
+    logUpstreamFailure(SCOPE, `Hacker News ${feedType}stories`, new Error('expected an array of ids'));
+    return [];
+  }
 
   // Step 2: Batch-fetch individual items with bounded concurrency
   const ids = allIds.slice(0, pageSize) as number[];
@@ -66,7 +75,8 @@ async function fetchHackernewsItems(req: ListHackernewsItemsRequest): Promise<Ha
             by: raw.by || '',
             submittedAt: (raw.time || 0) * 1000, // HN uses Unix seconds, proto uses ms
           };
-        } catch {
+        } catch (err) {
+          logUpstreamFailure(SCOPE, `Hacker News item ${id}`, err);
           return null;
         }
       }),
@@ -82,7 +92,7 @@ async function fetchHackernewsItems(req: ListHackernewsItemsRequest): Promise<Ha
 // ---------- Handler ----------
 
 export async function listHackernewsItems(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: ListHackernewsItemsRequest,
 ): Promise<ListHackernewsItemsResponse> {
   try {
@@ -92,8 +102,13 @@ export async function listHackernewsItems(
       const items = await fetchHackernewsItems(req);
       return items.length > 0 ? { items, pagination: undefined } : null;
     });
-    return result || { items: [], pagination: undefined };
-  } catch {
+    if (result) return result;
+    logEmptyResult(SCOPE, `no stories in the "${feedType}" feed`);
+    markNoCacheResponse(ctx.request);
+    return { items: [], pagination: undefined };
+  } catch (err) {
+    logHandlerFailure(SCOPE, err);
+    markNoCacheResponse(ctx.request);
     return { items: [], pagination: undefined };
   }
 }

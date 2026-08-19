@@ -11,7 +11,10 @@ import type {
 
 import { CHROME_UA } from '../../../_shared/constants';
 import { cachedFetchJson } from '../../../_shared/redis';
+import { logEmptyResult, logHandlerFailure, logUpstreamFailure } from '../../../_shared/observability';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
 
+const SCOPE = 'economic:get-energy-prices';
 const REDIS_CACHE_KEY = 'economic:energy:v1';
 const REDIS_CACHE_TTL = 3600; // 1 hr — weekly EIA data
 
@@ -60,7 +63,10 @@ async function fetchEiaSeries(
       signal: AbortSignal.timeout(10000),
     });
 
-    if (!response.ok) return null;
+    if (!response.ok) {
+      logUpstreamFailure(SCOPE, `EIA ${config.commodity}`, new Error(`HTTP ${response.status}`));
+      return null;
+    }
 
     const data = await response.json() as {
       response?: { data?: Array<{ period?: string; value?: number }> };
@@ -85,14 +91,18 @@ async function fetchEiaSeries(
       change: Math.round(change * 10) / 10,
       priceAt: Number.isFinite(priceAt) ? priceAt : Date.now(),
     };
-  } catch {
+  } catch (err) {
+    logUpstreamFailure(SCOPE, `EIA ${config.commodity}`, err);
     return null;
   }
 }
 
 async function fetchEnergyPrices(commodities: string[]): Promise<EnergyPrice[]> {
   const apiKey = process.env.EIA_API_KEY;
-  if (!apiKey) return [];
+  if (!apiKey) {
+    logEmptyResult(SCOPE, 'EIA_API_KEY is not configured');
+    return [];
+  }
 
   const series = commodities.length > 0
     ? EIA_SERIES.filter((s) => commodities.includes(s.commodity))
@@ -103,7 +113,7 @@ async function fetchEnergyPrices(commodities: string[]): Promise<EnergyPrice[]> 
 }
 
 export async function getEnergyPrices(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: GetEnergyPricesRequest,
 ): Promise<GetEnergyPricesResponse> {
   try {
@@ -112,8 +122,13 @@ export async function getEnergyPrices(
       const prices = await fetchEnergyPrices(req.commodities);
       return prices.length > 0 ? { prices } : null;
     });
-    return result || { prices: [] };
-  } catch {
+    if (result) return result;
+    logEmptyResult(SCOPE, 'EIA returned no price series');
+    markNoCacheResponse(ctx.request);
+    return { prices: [] };
+  } catch (err) {
+    logHandlerFailure(SCOPE, err);
+    markNoCacheResponse(ctx.request);
     return { prices: [] };
   }
 }

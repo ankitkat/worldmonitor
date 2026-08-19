@@ -12,7 +12,10 @@ import type {
 
 import { CHROME_UA } from '../../../_shared/constants';
 import { cachedFetchJson } from '../../../_shared/redis';
+import { logEmptyResult, logHandlerFailure, logUpstreamFailure } from '../../../_shared/observability';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
 
+const SCOPE = 'economic:list-world-bank-indicators';
 const REDIS_CACHE_KEY = 'economic:worldbank:v1';
 const REDIS_CACHE_TTL = 86400; // 24 hr — annual data
 
@@ -48,10 +51,16 @@ async function fetchWorldBankIndicators(
       signal: AbortSignal.timeout(15000),
     });
 
-    if (!response.ok) return [];
+    if (!response.ok) {
+      logUpstreamFailure(SCOPE, `World Bank ${indicator}`, new Error(`HTTP ${response.status}`));
+      return [];
+    }
 
     const data = await response.json();
-    if (!data || !Array.isArray(data) || data.length < 2 || !data[1]) return [];
+    if (!data || !Array.isArray(data) || data.length < 2 || !data[1]) {
+      logUpstreamFailure(SCOPE, `World Bank ${indicator}`, new Error('unexpected response shape'));
+      return [];
+    }
 
     const records: any[] = data[1];
     const indicatorName = records[0]?.indicator?.value || indicator;
@@ -66,13 +75,14 @@ async function fetchWorldBankIndicators(
         year: parseInt(r.date, 10) || 0,
         value: r.value,
       }));
-  } catch {
+  } catch (err) {
+    logUpstreamFailure(SCOPE, `World Bank ${req.indicatorCode}`, err);
     return [];
   }
 }
 
 export async function listWorldBankIndicators(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: ListWorldBankIndicatorsRequest,
 ): Promise<ListWorldBankIndicatorsResponse> {
   try {
@@ -81,8 +91,13 @@ export async function listWorldBankIndicators(
       const data = await fetchWorldBankIndicators(req);
       return data.length > 0 ? { data, pagination: undefined } : null;
     });
-    return result || { data: [], pagination: undefined };
-  } catch {
+    if (result) return result;
+    logEmptyResult(SCOPE, `no data for indicator "${req.indicatorCode}"`);
+    markNoCacheResponse(ctx.request);
+    return { data: [], pagination: undefined };
+  } catch (err) {
+    logHandlerFailure(SCOPE, err);
+    markNoCacheResponse(ctx.request);
     return { data: [], pagination: undefined };
   }
 }

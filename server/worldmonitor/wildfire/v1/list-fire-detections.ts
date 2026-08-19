@@ -16,7 +16,10 @@ import type {
 
 import { CHROME_UA } from '../../../_shared/constants';
 import { cachedFetchJson } from '../../../_shared/redis';
+import { logEmptyResult, logHandlerFailure, logUpstreamFailure } from '../../../_shared/observability';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
 
+const SCOPE = 'wildfire:list-fire-detections';
 const REDIS_CACHE_KEY = 'wildfire:fires:v1';
 const REDIS_CACHE_TTL = 3600; // 1h — NASA FIRMS VIIRS NRT updates every ~3 hours
 
@@ -83,13 +86,15 @@ function parseDetectedAt(acqDate: string, acqTime: string): number {
 }
 
 export const listFireDetections: WildfireServiceHandler['listFireDetections'] = async (
-  _ctx: ServerContext,
+  ctx: ServerContext,
   _req: ListFireDetectionsRequest,
 ): Promise<ListFireDetectionsResponse> => {
   const apiKey =
     process.env.NASA_FIRMS_API_KEY || process.env.FIRMS_API_KEY || '';
 
   if (!apiKey) {
+    logEmptyResult(SCOPE, 'NASA_FIRMS_API_KEY is not configured');
+    markNoCacheResponse(ctx.request);
     return { fireDetections: [], pagination: undefined };
   }
 
@@ -139,15 +144,22 @@ export const listFireDetections: WildfireServiceHandler['listFireDetections'] = 
               });
             }
           } else {
-            console.error('[FIRMS]', r.reason?.message);
+            logUpstreamFailure(SCOPE, 'NASA FIRMS region', r.reason);
           }
         }
 
         return fireDetections.length > 0 ? { fireDetections, pagination: undefined } : null;
       },
     );
-  } catch {
+  } catch (err) {
+    logHandlerFailure(SCOPE, err);
+    markNoCacheResponse(ctx.request);
     return { fireDetections: [], pagination: undefined };
   }
-  return result || { fireDetections: [], pagination: undefined };
+  if (!result) {
+    logEmptyResult(SCOPE, 'no fire detections from any monitored region');
+    markNoCacheResponse(ctx.request);
+    return { fireDetections: [], pagination: undefined };
+  }
+  return result;
 };

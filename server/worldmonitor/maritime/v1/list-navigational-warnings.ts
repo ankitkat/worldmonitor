@@ -7,7 +7,10 @@ import type {
 
 import { CHROME_UA } from '../../../_shared/constants';
 import { cachedFetchJson } from '../../../_shared/redis';
+import { logEmptyResult, logHandlerFailure, logUpstreamFailure } from '../../../_shared/observability';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
 
+const SCOPE = 'maritime:list-navigational-warnings';
 const REDIS_CACHE_KEY = 'maritime:navwarnings:v1';
 const REDIS_CACHE_TTL = 3600; // 1 hr — NGA broadcasts update daily
 
@@ -41,7 +44,10 @@ async function fetchNgaWarnings(area?: string): Promise<NavigationalWarning[]> {
       signal: AbortSignal.timeout(15000),
     });
 
-    if (!response.ok) return [];
+    if (!response.ok) {
+      logUpstreamFailure(SCOPE, 'NGA MSI', new Error(`HTTP ${response.status}`));
+      return [];
+    }
 
     const data = await response.json();
     const rawWarnings: any[] = Array.isArray(data) ? data : (data?.broadcast_warn ?? []);
@@ -67,7 +73,8 @@ async function fetchNgaWarnings(area?: string): Promise<NavigationalWarning[]> {
     }
 
     return warnings;
-  } catch {
+  } catch (err) {
+    logUpstreamFailure(SCOPE, 'NGA MSI', err);
     return [];
   }
 }
@@ -77,7 +84,7 @@ async function fetchNgaWarnings(area?: string): Promise<NavigationalWarning[]> {
 // ========================================================================
 
 export async function listNavigationalWarnings(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: ListNavigationalWarningsRequest,
 ): Promise<ListNavigationalWarningsResponse> {
   try {
@@ -86,8 +93,13 @@ export async function listNavigationalWarnings(
       const warnings = await fetchNgaWarnings(req.area);
       return warnings.length > 0 ? { warnings, pagination: undefined } : null;
     });
-    return result || { warnings: [], pagination: undefined };
-  } catch {
+    if (result) return result;
+    logEmptyResult(SCOPE, `no active NGA warnings for area "${req.area || 'all'}"`);
+    markNoCacheResponse(ctx.request);
+    return { warnings: [], pagination: undefined };
+  } catch (err) {
+    logHandlerFailure(SCOPE, err);
+    markNoCacheResponse(ctx.request);
     return { warnings: [], pagination: undefined };
   }
 }
