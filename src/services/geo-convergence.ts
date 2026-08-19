@@ -3,6 +3,7 @@ import type { Earthquake } from '@/services/earthquakes';
 import { generateSignalId } from '@/utils/analysis-constants';
 import type { CorrelationSignalCore } from './analysis-core';
 import { INTEL_HOTSPOTS, CONFLICT_ZONES, STRATEGIC_WATERWAYS } from '@/config/geo';
+import { greatCircleDistanceKm } from '@/utils/geo-distance';
 
 export type GeoEventType = 'protest' | 'military_flight' | 'military_vessel' | 'earthquake';
 
@@ -130,20 +131,12 @@ const TYPE_LABELS: Record<GeoEventType, string> = {
 };
 
 // Haversine distance in km
-function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 // Reverse geocode coordinates to human-readable location
 export function getLocationName(lat: number, lon: number): string {
   // Check conflict zones first (most relevant for convergence)
   for (const zone of CONFLICT_ZONES) {
     const [zoneLon, zoneLat] = zone.center;
-    const dist = haversineKm(lat, lon, zoneLat, zoneLon);
+    const dist = greatCircleDistanceKm(lat, lon, zoneLat, zoneLon);
     if (dist < 300) {
       return zone.name.replace(' Conflict', '').replace(' Civil War', '');
     }
@@ -151,7 +144,7 @@ export function getLocationName(lat: number, lon: number): string {
 
   // Check strategic waterways
   for (const waterway of STRATEGIC_WATERWAYS) {
-    const dist = haversineKm(lat, lon, waterway.lat, waterway.lon);
+    const dist = greatCircleDistanceKm(lat, lon, waterway.lat, waterway.lon);
     if (dist < 200) {
       return waterway.name;
     }
@@ -160,7 +153,7 @@ export function getLocationName(lat: number, lon: number): string {
   // Check intel hotspots (major cities)
   let nearestHotspot: { name: string; dist: number } | null = null;
   for (const hotspot of INTEL_HOTSPOTS) {
-    const dist = haversineKm(lat, lon, hotspot.lat, hotspot.lon);
+    const dist = greatCircleDistanceKm(lat, lon, hotspot.lat, hotspot.lon);
     if (dist < 150 && (!nearestHotspot || dist < nearestHotspot.dist)) {
       nearestHotspot = { name: hotspot.name, dist };
     }
@@ -224,7 +217,7 @@ export function getAlertsNearLocation(lat: number, lon: number, radiusKm: number
   let maxTypes = 0;
 
   for (const cell of cells.values()) {
-    const dist = haversineKm(lat, lon, cell.lat, cell.lon);
+    const dist = greatCircleDistanceKm(lat, lon, cell.lat, cell.lon);
     if (dist <= radiusKm && cell.events.size >= 2) {
       const types = cell.events.size;
       const totalEvents = Array.from(cell.events.values()).reduce((sum, d) => sum + d.count, 0);

@@ -11,6 +11,7 @@ import {
   type GetTheaterPostureResponse,
   type TheaterPosture,
 } from '@/generated/client/worldmonitor/military/v1/service_client';
+import { createAbortError, withCallerAbort, isAbortError } from '@/utils/abort';
 
 // ---- Sebuf client ----
 
@@ -116,34 +117,6 @@ let fetchPromise: Promise<CachedTheaterPosture | null> | null = null;
 let lastFetchTime = 0;
 const REFETCH_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes - reduce upstream API pressure
 
-function createAbortError(): DOMException {
-  return new DOMException('The operation was aborted.', 'AbortError');
-}
-
-function withCallerAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(createAbortError());
-
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      signal.removeEventListener('abort', onAbort);
-      reject(createAbortError());
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-
-    promise.then(
-      (value) => {
-        signal.removeEventListener('abort', onAbort);
-        resolve(value);
-      },
-      (error) => {
-        signal.removeEventListener('abort', onAbort);
-        reject(error);
-      },
-    );
-  });
-}
-
 function loadFromStorage(): CachedTheaterPosture | null {
   try {
     const raw = localStorage.getItem(LS_KEY);
@@ -197,7 +170,7 @@ export async function fetchCachedTheaterPosture(signal?: AbortSignal): Promise<C
       saveToStorage(data);
       return cachedPosture;
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') throw error;
+      if (isAbortError(error)) throw error;
       console.error('[CachedTheaterPosture] Fetch error:', error);
       return cachedPosture; // Return stale cache on error
     } finally {

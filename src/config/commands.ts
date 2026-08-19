@@ -1,6 +1,7 @@
 import type { MapLayers } from '@/types';
 import { CURATED_COUNTRIES } from '@/config/countries';
 import { getCurrentLanguage } from '@/services/i18n';
+import { countryFlagEmoji } from '@/utils';
 
 export interface Command {
   id: string;
@@ -112,7 +113,7 @@ export const COMMANDS: Command[] = [
 ];
 
 function toFlagEmoji(code: string): string {
-  return code.toUpperCase().split('').map(c => String.fromCodePoint(0x1f1e6 + c.charCodeAt(0) - 65)).join('');
+  return countryFlagEmoji(code);
 }
 
 // All ISO 3166-1 alpha-2 codes — Intl.DisplayNames resolves human-readable names at runtime
