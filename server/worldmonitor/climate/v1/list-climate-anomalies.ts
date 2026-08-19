@@ -19,7 +19,10 @@ import type {
 
 import { CHROME_UA } from '../../../_shared/constants';
 import { cachedFetchJson } from '../../../_shared/redis';
+import { logEmptyResult, logHandlerFailure, logUpstreamFailure } from '../../../_shared/observability';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
 
+const SCOPE = 'climate:list-climate-anomalies';
 const REDIS_CACHE_KEY = 'climate:anomalies:v1';
 const REDIS_CACHE_TTL = 10800; // 3h — Open-Meteo Archive uses ERA5 reanalysis with 2-7 day lag
 
@@ -136,7 +139,7 @@ async function fetchZone(
 }
 
 export const listClimateAnomalies: ClimateServiceHandler['listClimateAnomalies'] = async (
-  _ctx: ServerContext,
+  ctx: ServerContext,
   _req: ListClimateAnomaliesRequest,
 ): Promise<ListClimateAnomaliesResponse> => {
   let result: ListClimateAnomaliesResponse | null = null;
@@ -159,15 +162,22 @@ export const listClimateAnomalies: ClimateServiceHandler['listClimateAnomalies']
           if (r.status === 'fulfilled') {
             if (r.value != null) anomalies.push(r.value);
           } else {
-            console.error('[CLIMATE]', r.reason?.message ?? r.reason);
+            logUpstreamFailure(SCOPE, 'open-meteo zone', r.reason);
           }
         }
 
         return anomalies.length > 0 ? { anomalies, pagination: undefined } : null;
       },
     );
-  } catch {
+  } catch (err) {
+    logHandlerFailure(SCOPE, err);
+    markNoCacheResponse(ctx.request);
     return { anomalies: [], pagination: undefined };
   }
-  return result || { anomalies: [], pagination: undefined };
+  if (!result) {
+    logEmptyResult(SCOPE, 'every climate zone returned no anomalies');
+    markNoCacheResponse(ctx.request);
+    return { anomalies: [], pagination: undefined };
+  }
+  return result;
 };

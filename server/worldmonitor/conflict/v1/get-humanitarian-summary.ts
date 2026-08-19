@@ -15,7 +15,10 @@ import type {
 
 import { CHROME_UA } from '../../../_shared/constants';
 import { cachedFetchJson } from '../../../_shared/redis';
+import { logEmptyResult, logHandlerFailure, logUpstreamFailure } from '../../../_shared/observability';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
 
+const SCOPE = 'conflict:get-humanitarian-summary';
 const REDIS_CACHE_KEY = 'conflict:humanitarian:v1';
 const REDIS_CACHE_TTL = 21600; // 6 hr — monthly humanitarian data
 
@@ -139,13 +142,14 @@ async function fetchHapiSummary(countryCode: string): Promise<HumanitarianCountr
       conflictDemonstrations: entry.eventsDemonstrations,
       updatedAt: Date.now(),
     };
-  } catch {
+  } catch (err) {
+    logUpstreamFailure(SCOPE, 'HDX HAPI', err);
     return undefined;
   }
 }
 
 export async function getHumanitarianSummary(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: GetHumanitarianSummaryRequest,
 ): Promise<GetHumanitarianSummaryResponse> {
   if (!req.countryCode) return { summary: undefined };
@@ -157,8 +161,13 @@ export async function getHumanitarianSummary(
       return summary ? { summary } : null;
     });
 
-    return result || { summary: undefined };
-  } catch {
+    if (result) return result;
+    logEmptyResult(SCOPE, `no HAPI summary for "${req.countryCode}"`);
+    markNoCacheResponse(ctx.request);
+    return { summary: undefined };
+  } catch (err) {
+    logHandlerFailure(SCOPE, err);
+    markNoCacheResponse(ctx.request);
     return { summary: undefined };
   }
 }

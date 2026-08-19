@@ -8,7 +8,10 @@
 import { XMLParser } from 'fast-xml-parser';
 import { CHROME_UA, clampInt } from '../../../_shared/constants';
 import { cachedFetchJson } from '../../../_shared/redis';
+import { logEmptyResult, logHandlerFailure, logUpstreamFailure } from '../../../_shared/observability';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
 
+const SCOPE = 'research:list-arxiv-papers';
 const REDIS_CACHE_KEY = 'research:arxiv:v1';
 const REDIS_CACHE_TTL = 3600; // 1 hr — daily arXiv updates
 import type {
@@ -47,12 +50,18 @@ async function fetchArxivPapers(req: ListArxivPapersRequest): Promise<ArxivPaper
     signal: AbortSignal.timeout(15000),
   });
 
-  if (!response.ok) return [];
+  if (!response.ok) {
+    logUpstreamFailure(SCOPE, 'arXiv', new Error(`HTTP ${response.status}`));
+    return [];
+  }
 
   const xml = await response.text();
   const parsed = xmlParser.parse(xml);
   const feed = parsed?.feed;
-  if (!feed) return [];
+  if (!feed) {
+    logUpstreamFailure(SCOPE, 'arXiv', new Error('response has no Atom feed'));
+    return [];
+  }
 
   const entries: any[] = Array.isArray(feed.entry) ? feed.entry : feed.entry ? [feed.entry] : [];
 
@@ -88,7 +97,7 @@ async function fetchArxivPapers(req: ListArxivPapersRequest): Promise<ArxivPaper
 // ---------- Handler ----------
 
 export async function listArxivPapers(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: ListArxivPapersRequest,
 ): Promise<ListArxivPapersResponse> {
   try {
@@ -101,8 +110,13 @@ export async function listArxivPapers(
         return papers.length > 0 ? { papers, pagination: undefined } : null;
       },
     );
-    return result || { papers: [], pagination: undefined };
-  } catch {
+    if (result) return result;
+    logEmptyResult(SCOPE, `no papers for category "${req.category || 'cs.AI'}"`);
+    markNoCacheResponse(ctx.request);
+    return { papers: [], pagination: undefined };
+  } catch (err) {
+    logHandlerFailure(SCOPE, err);
+    markNoCacheResponse(ctx.request);
     return { papers: [], pagination: undefined };
   }
 }

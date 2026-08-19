@@ -14,6 +14,10 @@ import type {
 
 import { cachedFetchJson } from '../../../_shared/redis';
 import { CHROME_UA } from '../../../_shared/constants';
+import { logEmptyResult, logHandlerFailure } from '../../../_shared/observability';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
+
+const SCOPE = 'seismology:list-earthquakes';
 
 const USGS_FEED_URL =
   'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson';
@@ -21,7 +25,7 @@ const CACHE_KEY = 'seismology:earthquakes:v1';
 const CACHE_TTL = 1800; // 30 minutes
 
 export const listEarthquakes: SeismologyServiceHandler['listEarthquakes'] = async (
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: ListEarthquakesRequest,
 ): Promise<ListEarthquakesResponse> => {
   const pageSize = req.pageSize || 500;
@@ -60,9 +64,15 @@ export const listEarthquakes: SeismologyServiceHandler['listEarthquakes'] = asyn
     return earthquakes.length > 0 ? { earthquakes } : null;
   });
 
-  const earthquakes = cached?.earthquakes || [];
-  return { earthquakes: earthquakes.slice(0, pageSize), pagination: undefined };
-  } catch {
+  if (!cached) {
+    logEmptyResult(SCOPE, 'USGS feed returned no qualifying earthquakes');
+    markNoCacheResponse(ctx.request);
+    return { earthquakes: [], pagination: undefined };
+  }
+  return { earthquakes: cached.earthquakes.slice(0, pageSize), pagination: undefined };
+  } catch (err) {
+    logHandlerFailure(SCOPE, err);
+    markNoCacheResponse(ctx.request);
     return { earthquakes: [], pagination: undefined };
   }
 };

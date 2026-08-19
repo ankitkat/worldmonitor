@@ -15,7 +15,10 @@ import type {
 
 import { cachedFetchJson } from '../../../_shared/redis';
 import { fetchAcledCached } from '../../../_shared/acled';
+import { logEmptyResult, logHandlerFailure, logUpstreamFailure } from '../../../_shared/observability';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
 
+const SCOPE = 'conflict:list-acled-events';
 const REDIS_CACHE_KEY = 'conflict:acled:v1';
 const REDIS_CACHE_TTL = 900; // 15 min — ACLED rate-limited
 
@@ -56,13 +59,14 @@ async function fetchAcledConflicts(req: ListAcledEventsRequest): Promise<AcledCo
         source: e.source || '',
         admin1: e.admin1 || '',
       }));
-  } catch {
+  } catch (err) {
+    logUpstreamFailure(SCOPE, 'ACLED', err);
     return [];
   }
 }
 
 export async function listAcledEvents(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: ListAcledEventsRequest,
 ): Promise<ListAcledEventsResponse> {
   const cacheKey = `${REDIS_CACHE_KEY}:${req.country || 'all'}:${req.start || 0}:${req.end || 0}`;
@@ -78,9 +82,14 @@ export async function listAcledEvents(
     if (result) {
       if (fallbackAcledCache.size > 50) fallbackAcledCache.clear();
       fallbackAcledCache.set(cacheKey, { data: result, ts: Date.now() });
+      return result;
     }
-    return result || fallbackAcledCache.get(cacheKey)?.data || { events: [], pagination: undefined };
-  } catch {
+    logEmptyResult(SCOPE, 'ACLED returned no events — serving in-memory fallback');
+    markNoCacheResponse(ctx.request);
+    return fallbackAcledCache.get(cacheKey)?.data || { events: [], pagination: undefined };
+  } catch (err) {
+    logHandlerFailure(SCOPE, err);
+    markNoCacheResponse(ctx.request);
     return fallbackAcledCache.get(cacheKey)?.data || { events: [], pagination: undefined };
   }
 }

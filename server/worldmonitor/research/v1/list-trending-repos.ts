@@ -14,7 +14,10 @@ import type {
 
 import { CHROME_UA, clampInt } from '../../../_shared/constants';
 import { cachedFetchJson } from '../../../_shared/redis';
+import { logEmptyResult, logHandlerFailure, logUpstreamFailure } from '../../../_shared/observability';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
 
+const SCOPE = 'research:list-trending-repos';
 const REDIS_CACHE_KEY = 'research:trending:v1';
 const REDIS_CACHE_TTL = 3600; // 1 hr — daily trending data
 
@@ -37,7 +40,8 @@ async function fetchTrendingRepos(req: ListTrendingReposRequest): Promise<Github
 
     if (!response.ok) throw new Error('Primary API failed');
     data = await response.json() as any[];
-  } catch {
+  } catch (primaryErr) {
+    logUpstreamFailure(SCOPE, 'gitterapp', primaryErr);
     // Fallback API
     try {
       const fallbackUrl = `https://gh-trending-api.herokuapp.com/repositories/${language}?since=${period}`;
@@ -46,9 +50,13 @@ async function fetchTrendingRepos(req: ListTrendingReposRequest): Promise<Github
         signal: AbortSignal.timeout(10000),
       });
 
-      if (!fallbackResponse.ok) return [];
+      if (!fallbackResponse.ok) {
+        logUpstreamFailure(SCOPE, 'gh-trending-api', new Error(`HTTP ${fallbackResponse.status}`));
+        return [];
+      }
       data = await fallbackResponse.json() as any[];
-    } catch {
+    } catch (fallbackErr) {
+      logUpstreamFailure(SCOPE, 'gh-trending-api', fallbackErr);
       return [];
     }
   }
@@ -69,7 +77,7 @@ async function fetchTrendingRepos(req: ListTrendingReposRequest): Promise<Github
 // ---------- Handler ----------
 
 export async function listTrendingRepos(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: ListTrendingReposRequest,
 ): Promise<ListTrendingReposResponse> {
   try {
@@ -78,8 +86,13 @@ export async function listTrendingRepos(
       const repos = await fetchTrendingRepos(req);
       return repos.length > 0 ? { repos, pagination: undefined } : null;
     });
-    return result || { repos: [], pagination: undefined };
-  } catch {
+    if (result) return result;
+    logEmptyResult(SCOPE, `no trending repos for language "${req.language || 'python'}"`);
+    markNoCacheResponse(ctx.request);
+    return { repos: [], pagination: undefined };
+  } catch (err) {
+    logHandlerFailure(SCOPE, err);
+    markNoCacheResponse(ctx.request);
     return { repos: [], pagination: undefined };
   }
 }

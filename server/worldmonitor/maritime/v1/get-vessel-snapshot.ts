@@ -10,6 +10,10 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/maritime/v1/service_server';
 
 import { CHROME_UA } from '../../../_shared/constants';
+import { logEmptyResult, logHandlerFailure, logUpstreamFailure } from '../../../_shared/observability';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
+
+const SCOPE = 'maritime:get-vessel-snapshot';
 
 // ========================================================================
 // Helpers
@@ -83,7 +87,10 @@ async function fetchVesselSnapshot(): Promise<VesselSnapshot | undefined> {
 async function fetchVesselSnapshotFromRelay(): Promise<VesselSnapshot | undefined> {
   try {
     const relayBaseUrl = getRelayBaseUrl();
-    if (!relayBaseUrl) return undefined;
+    if (!relayBaseUrl) {
+      logEmptyResult(SCOPE, 'WS_RELAY_URL is not configured');
+      return undefined;
+    }
 
     const response = await fetch(
       `${relayBaseUrl}/ais/snapshot?candidates=false`,
@@ -93,10 +100,14 @@ async function fetchVesselSnapshotFromRelay(): Promise<VesselSnapshot | undefine
       },
     );
 
-    if (!response.ok) return undefined;
+    if (!response.ok) {
+      logUpstreamFailure(SCOPE, 'AIS relay', new Error(`HTTP ${response.status}`));
+      return undefined;
+    }
 
     const data = await response.json();
     if (!data || !Array.isArray(data.disruptions) || !Array.isArray(data.density)) {
+      logUpstreamFailure(SCOPE, 'AIS relay', new Error('unexpected snapshot shape'));
       return undefined;
     }
 
@@ -135,7 +146,8 @@ async function fetchVesselSnapshotFromRelay(): Promise<VesselSnapshot | undefine
       densityZones,
       disruptions,
     };
-  } catch {
+  } catch (err) {
+    logUpstreamFailure(SCOPE, 'AIS relay', err);
     return undefined;
   }
 }
@@ -145,13 +157,19 @@ async function fetchVesselSnapshotFromRelay(): Promise<VesselSnapshot | undefine
 // ========================================================================
 
 export async function getVesselSnapshot(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   _req: GetVesselSnapshotRequest,
 ): Promise<GetVesselSnapshotResponse> {
   try {
     const snapshot = await fetchVesselSnapshot();
+    if (!snapshot) {
+      logEmptyResult(SCOPE, 'relay returned no snapshot and no stale copy is cached');
+      markNoCacheResponse(ctx.request);
+    }
     return { snapshot };
-  } catch {
+  } catch (err) {
+    logHandlerFailure(SCOPE, err);
+    markNoCacheResponse(ctx.request);
     return { snapshot: undefined };
   }
 }

@@ -11,7 +11,10 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/economic/v1/service_server';
 
 import { cachedFetchJson } from '../../../_shared/redis';
+import { logEmptyResult, logHandlerFailure, logUpstreamFailure } from '../../../_shared/observability';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
 
+const SCOPE = 'economic:get-fred-series';
 const FRED_API_BASE = 'https://api.stlouisfed.org/fred';
 const REDIS_CACHE_KEY = 'economic:fred:v1';
 const REDIS_CACHE_TTL = 3600; // 1 hr — FRED data updates infrequently
@@ -19,7 +22,10 @@ const REDIS_CACHE_TTL = 3600; // 1 hr — FRED data updates infrequently
 async function fetchFredSeries(req: GetFredSeriesRequest): Promise<FredSeries | undefined> {
   try {
     const apiKey = process.env.FRED_API_KEY;
-    if (!apiKey) return undefined;
+    if (!apiKey) {
+      logEmptyResult(SCOPE, 'FRED_API_KEY is not configured');
+      return undefined;
+    }
 
     const limit = req.limit > 0 ? Math.min(req.limit, 1000) : 120;
 
@@ -49,7 +55,10 @@ async function fetchFredSeries(req: GetFredSeriesRequest): Promise<FredSeries | 
       }),
     ]);
 
-    if (!obsResponse.ok) return undefined;
+    if (!obsResponse.ok) {
+      logUpstreamFailure(SCOPE, `FRED ${req.seriesId}`, new Error(`HTTP ${obsResponse.status}`));
+      return undefined;
+    }
 
     const obsData = await obsResponse.json() as { observations?: Array<{ date: string; value: string }> };
 
@@ -83,13 +92,14 @@ async function fetchFredSeries(req: GetFredSeriesRequest): Promise<FredSeries | 
       frequency,
       observations,
     };
-  } catch {
+  } catch (err) {
+    logUpstreamFailure(SCOPE, `FRED ${req.seriesId}`, err);
     return undefined;
   }
 }
 
 export async function getFredSeries(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: GetFredSeriesRequest,
 ): Promise<GetFredSeriesResponse> {
   if (!req.seriesId) return { series: undefined };
@@ -99,8 +109,13 @@ export async function getFredSeries(
       const series = await fetchFredSeries(req);
       return series ? { series } : null;
     });
-    return result || { series: undefined };
-  } catch {
+    if (result) return result;
+    logEmptyResult(SCOPE, `no observations for series "${req.seriesId}"`);
+    markNoCacheResponse(ctx.request);
+    return { series: undefined };
+  } catch (err) {
+    logHandlerFailure(SCOPE, err);
+    markNoCacheResponse(ctx.request);
     return { series: undefined };
   }
 }

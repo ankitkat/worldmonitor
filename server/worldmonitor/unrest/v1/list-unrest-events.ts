@@ -24,7 +24,10 @@ import {
 import { CHROME_UA } from '../../../_shared/constants';
 import { cachedFetchJson } from '../../../_shared/redis';
 import { fetchAcledCached } from '../../../_shared/acled';
+import { logEmptyResult, logHandlerFailure, logUpstreamFailure } from '../../../_shared/observability';
+import { markNoCacheResponse } from '../../../_shared/response-headers';
 
+const SCOPE = 'unrest:list-unrest-events';
 const REDIS_CACHE_KEY = 'unrest:events:v1';
 const REDIS_CACHE_TTL = 900; // 15 min — ACLED + GDELT merge
 
@@ -75,7 +78,8 @@ async function fetchAcledProtests(req: ListUnrestEventsRequest): Promise<UnrestE
           confidence: 'CONFIDENCE_LEVEL_HIGH' as ConfidenceLevel,
         };
       });
-  } catch {
+  } catch (err) {
+    logUpstreamFailure(SCOPE, 'ACLED', err);
     return [];
   }
 }
@@ -96,7 +100,10 @@ async function fetchGdeltEvents(): Promise<UnrestEvent[]> {
       signal: AbortSignal.timeout(10000),
     });
 
-    if (!response.ok) return [];
+    if (!response.ok) {
+      logUpstreamFailure(SCOPE, 'GDELT', new Error(`HTTP ${response.status}`));
+      return [];
+    }
 
     const data = await response.json();
     const features: unknown[] = data?.features || [];
@@ -150,7 +157,8 @@ async function fetchGdeltEvents(): Promise<UnrestEvent[]> {
     }
 
     return events;
-  } catch {
+  } catch (err) {
+    logUpstreamFailure(SCOPE, 'GDELT', err);
     return [];
   }
 }
@@ -158,7 +166,7 @@ async function fetchGdeltEvents(): Promise<UnrestEvent[]> {
 // ---------- RPC Implementation ----------
 
 export async function listUnrestEvents(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: ListUnrestEventsRequest,
 ): Promise<ListUnrestEventsResponse> {
   try {
@@ -178,8 +186,13 @@ export async function listUnrestEvents(
         return sorted.length > 0 ? { events: sorted, clusters: [], pagination: undefined } : null;
       },
     );
-    return result || { events: [], clusters: [], pagination: undefined };
-  } catch {
+    if (result) return result;
+    logEmptyResult(SCOPE, 'neither ACLED nor GDELT returned events');
+    markNoCacheResponse(ctx.request);
+    return { events: [], clusters: [], pagination: undefined };
+  } catch (err) {
+    logHandlerFailure(SCOPE, err);
+    markNoCacheResponse(ctx.request);
     return { events: [], clusters: [], pagination: undefined };
   }
 }
