@@ -1,5 +1,6 @@
 import { isDesktopRuntime } from '@/services/runtime';
 import { proxyUrl } from '@/utils';
+import { isAbortError } from '@/utils/abort';
 import { getPersistentCache, setPersistentCache } from './persistent-cache';
 import { dataFreshness } from './data-freshness';
 import { nameToCountryCode, matchCountryNamesInText } from './country-geometry';
@@ -219,7 +220,7 @@ export async function fetchSecurityAdvisories(
         const text = await response.text();
         return parseFeedXml(text, feed);
       } catch (e) {
-        if (e instanceof DOMException && e.name === 'AbortError') throw e;
+        if (isAbortError(e)) throw e;
         console.warn(`[SecurityAdvisories] ${feed.name} failed:`, e);
         return [];
       }

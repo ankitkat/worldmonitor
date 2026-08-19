@@ -182,5 +182,10 @@ export * from './analysis-constants';
 export { getCSSColor, invalidateColorCache } from './theme-colors';
 export { getStoredTheme, getCurrentTheme, setTheme, applyStoredTheme } from './theme-manager';
 export type { Theme } from './theme-manager';
+export { greatCircleDistanceKm } from './geo-distance';
+export { createAbortError, withCallerAbort, isAbortError } from './abort';
+export { countryFlagEmoji } from './country-flag';
+export { roundRect } from './canvas';
+export { formatPopulation } from './number-format';
 
 import { getCurrentLanguage } from '../services/i18n';

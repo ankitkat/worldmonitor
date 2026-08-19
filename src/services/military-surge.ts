@@ -3,6 +3,7 @@ import type { SignalType } from '@/utils/analysis-constants';
 import { MILITARY_BASES_EXPANDED } from '@/config/bases-expanded';
 import { focalPointDetector } from './focal-point-detector';
 import { getCountryScore } from './country-instability';
+import { greatCircleDistanceKm } from '@/utils/geo-distance';
 
 // Foreign military concentration detection - immediate alerts, no baseline needed
 interface GeoRegion {
@@ -173,20 +174,10 @@ function getTheaterForBase(baseId: string): MilitaryTheater | null {
   return null;
 }
 
-function distanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371;
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a = Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-    Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 function findNearbyBases(lat: number, lon: number): { baseId: string; baseName: string; distance: number }[] {
   const nearby: { baseId: string; baseName: string; distance: number }[] = [];
   for (const base of MILITARY_BASES_EXPANDED) {
-    const dist = distanceKm(lat, lon, base.lat, base.lon);
+    const dist = greatCircleDistanceKm(lat, lon, base.lat, base.lon);
     if (dist <= PROXIMITY_RADIUS_KM) {
       nearby.push({ baseId: base.id, baseName: base.name, distance: dist });
     }
@@ -216,7 +207,7 @@ function getTheaterForFlight(flight: MilitaryFlight): MilitaryTheater | null {
     if (theater) return theater;
   }
   for (const theater of THEATERS) {
-    const dist = distanceKm(flight.lat, flight.lon, theater.centerLat, theater.centerLon);
+    const dist = greatCircleDistanceKm(flight.lat, flight.lon, theater.centerLat, theater.centerLon);
     if (dist < 1500) return theater;
   }
   return null;
@@ -389,7 +380,7 @@ export function getTheaterActivity(theaterId: string): TheaterActivity[] {
 
 function getRegionForPosition(lat: number, lon: number): GeoRegion | null {
   for (const region of SENSITIVE_REGIONS) {
-    const dist = distanceKm(lat, lon, region.lat, region.lon);
+    const dist = greatCircleDistanceKm(lat, lon, region.lat, region.lon);
     if (dist <= region.radiusKm) {
       return region;
     }

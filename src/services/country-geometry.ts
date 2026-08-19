@@ -1,4 +1,5 @@
 import type { FeatureCollection, Geometry, GeoJsonProperties, Position } from 'geojson';
+import { escapeRegex } from '@/utils/analysis-constants';
 
 interface IndexedCountryGeometry {
   code: string;
@@ -149,10 +150,6 @@ function pointInCountryGeometry(country: IndexedCountryGeometry, lon: number, la
     if (!inHole) return true;
   }
   return false;
-}
-
-function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function buildCountryNameMatchers(): void {

@@ -12,6 +12,7 @@ import type { Port } from '@/config/ports';
 import { UNDERSEA_CABLES, STRATEGIC_WATERWAYS } from '@/config/geo';
 import { PIPELINES } from '@/config/pipelines';
 import { PORTS } from '@/config/ports';
+import { greatCircleDistanceKm } from '@/utils/geo-distance';
 
 // Country name lookup
 const COUNTRY_NAMES: Record<string, string> = {
@@ -355,7 +356,7 @@ function buildChokepointEdges(graph: DependencyGraph): void {
 
     // Find ports near this chokepoint
     const nearbyPorts = PORTS.filter(port => {
-      const dist = haversineDistance(waterway.lat, waterway.lon, port.lat, port.lon);
+      const dist = greatCircleDistanceKm(waterway.lat, waterway.lon, port.lat, port.lon);
       return dist < 500; // Within 500km
     });
 
@@ -447,15 +448,6 @@ function getChokepointDependentCountries(chokepointId: string): { code: string; 
     ],
   };
   return dependencies[chokepointId] || [];
-}
-
-// Haversine distance for chokepoint proximity
-function haversineDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 export function buildDependencyGraph(): DependencyGraph {

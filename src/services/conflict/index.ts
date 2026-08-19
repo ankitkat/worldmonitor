@@ -11,6 +11,7 @@ import {
 } from '@/generated/client/worldmonitor/conflict/v1/service_client';
 import type { UcdpGeoEvent, UcdpEventType } from '@/types';
 import { createCircuitBreaker } from '@/utils';
+import { greatCircleDistanceKm } from '@/utils/geo-distance';
 
 // ---- Client + Circuit Breakers (3 separate breakers for 3 RPCs) ----
 
@@ -207,18 +208,6 @@ function deriveUcdpClassifications(events: ProtoUcdpEvent[]): Map<string, UcdpCo
   return result;
 }
 
-// ---- Haversine helper (ported exactly from legacy ucdp-events.ts) ----
-
-function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a = Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) *
-    Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 // ---- AcledEvent interface for deduplication (ported from legacy) ----
 
 interface AcledEvent {
@@ -341,7 +330,7 @@ export function deduplicateAgainstAcled(
       const dayDiff = Math.abs(uDate - aDate) / (1000 * 60 * 60 * 24);
       if (dayDiff > 7) continue;
 
-      const dist = haversineKm(uLat, uLon, aLat, aLon);
+      const dist = greatCircleDistanceKm(uLat, uLon, aLat, aLon);
       if (dist > 50) continue;
 
       if (uDeaths === 0 && aDeaths === 0) return false;

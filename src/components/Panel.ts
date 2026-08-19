@@ -14,6 +14,11 @@ export interface PanelOptions {
   infoTooltip?: string;
 }
 
+export type PanelRetryResult<T> =
+  | { status: 'success'; value: T }
+  | { status: 'detached' | 'aborted' }
+  | { status: 'error'; error: unknown };
+
 const PANEL_SPANS_KEY = 'worldmonitor-panel-spans';
 
 function loadPanelSpans(): Record<string, number> {
@@ -784,6 +789,44 @@ export class Panel {
 
   protected isAbortError(error: unknown): boolean {
     return error instanceof DOMException && error.name === 'AbortError';
+  }
+
+  protected async retryFetch<T>(
+    fetchValue: () => Promise<T>,
+    options: {
+      attempts?: number;
+      delayMs: number;
+      shouldRetry: (value: T) => boolean;
+      onValue: (value: T) => void;
+    },
+  ): Promise<PanelRetryResult<T>> {
+    const attempts = options.attempts ?? 3;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        const value = await fetchValue();
+        options.onValue(value);
+        if (!this.element?.isConnected) return { status: 'detached' };
+
+        if (options.shouldRetry(value) && attempt < attempts - 1) {
+          this.showRetrying();
+          await new Promise(resolve => setTimeout(resolve, options.delayMs));
+          if (!this.element?.isConnected) return { status: 'detached' };
+          continue;
+        }
+        return { status: 'success', value };
+      } catch (error) {
+        if (this.isAbortError(error)) return { status: 'aborted' };
+        if (!this.element?.isConnected) return { status: 'detached' };
+        if (attempt < attempts - 1) {
+          this.showRetrying();
+          await new Promise(resolve => setTimeout(resolve, options.delayMs));
+          if (!this.element?.isConnected) return { status: 'detached' };
+          continue;
+        }
+        return { status: 'error', error };
+      }
+    }
+    return { status: 'error', error: new Error('Retry attempts exhausted') };
   }
 
   public destroy(): void {

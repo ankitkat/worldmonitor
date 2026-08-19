@@ -11,6 +11,7 @@ import type { CountryDisplacement } from '@/services/displacement';
 import type { ClimateAnomaly } from '@/services/climate';
 import type { GpsJamHex } from '@/services/gps-interference';
 import { getCountryAtCoordinates, iso3ToIso2Code, nameToCountryCode, getCountryNameByCode, matchCountryNamesInText, ME_STRIKE_BOUNDS, resolveCountryFromBounds } from './country-geometry';
+import { greatCircleDistanceKm } from '@/utils/geo-distance';
 
 export interface CountryScore {
   code: string;
@@ -291,19 +292,11 @@ function getCountryFromLocation(lat: number, lon: number): string | null {
   return precise?.code ?? null;
 }
 
-function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 const hotspotActivityMap = new Map<string, number>();
 
 function trackHotspotActivity(lat: number, lon: number, weight: number = 1): void {
   for (const hotspot of INTEL_HOTSPOTS) {
-    const dist = haversineKm(lat, lon, hotspot.lat, hotspot.lon);
+    const dist = greatCircleDistanceKm(lat, lon, hotspot.lat, hotspot.lon);
     if (dist < 150) {
       const countryCodes = getHotspotCountries(hotspot.id);
       for (const countryCode of countryCodes) {
@@ -314,7 +307,7 @@ function trackHotspotActivity(lat: number, lon: number, weight: number = 1): voi
   }
   for (const zone of CONFLICT_ZONES) {
     const [zoneLon, zoneLat] = zone.center;
-    const dist = haversineKm(lat, lon, zoneLat, zoneLon);
+    const dist = greatCircleDistanceKm(lat, lon, zoneLat, zoneLon);
     if (dist < 300) {
       const zoneCountries: Record<string, string[]> = {
         ukraine: ['UA', 'RU'], gaza: ['IL', 'IR'], sudan: ['SA'], myanmar: ['MM'],
@@ -327,7 +320,7 @@ function trackHotspotActivity(lat: number, lon: number, weight: number = 1): voi
     }
   }
   for (const waterway of STRATEGIC_WATERWAYS) {
-    const dist = haversineKm(lat, lon, waterway.lat, waterway.lon);
+    const dist = greatCircleDistanceKm(lat, lon, waterway.lat, waterway.lon);
     if (dist < 200) {
       const waterwayCountries: Record<string, string[]> = {
         taiwan_strait: ['TW', 'CN'], hormuz_strait: ['IR', 'SA'],

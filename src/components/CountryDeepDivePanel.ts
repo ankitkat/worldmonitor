@@ -7,9 +7,8 @@ import { getNearbyInfrastructure } from '@/services/related-assets';
 import type { PredictionMarket } from '@/services/prediction';
 import type { AssetType, NewsItem, RelatedAsset } from '@/types';
 import { sanitizeUrl, escapeHtml } from '@/utils/sanitize';
-import { getCSSColor } from '@/utils';
 import { PORTS } from '@/config/ports';
-import { haversineDistanceKm } from '@/services/related-assets';
+import { countryFlagEmoji, getCSSColor, greatCircleDistanceKm } from '@/utils';
 import type {
   CountryBriefPanel,
   CountryIntelData,
@@ -374,7 +373,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     const nearbyPorts = PORTS
       .map((port) => ({
         ...port,
-        distanceKm: haversineDistanceKm(centroid.lat, centroid.lon, port.lat, port.lon),
+        distanceKm: greatCircleDistanceKm(centroid.lat, centroid.lon, port.lat, port.lon),
       }))
       .filter((port) => port.distanceKm <= 1500)
       .sort((a, b) => a.distanceKm - b.distanceKm)
@@ -955,11 +954,6 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
   }
 
   public static toFlagEmoji(code: string): string {
-    const upperCode = code.toUpperCase();
-    if (!/^[A-Z]{2}$/.test(upperCode)) return '🌍';
-    return upperCode
-      .split('')
-      .map((char) => String.fromCodePoint(0x1f1e6 + char.charCodeAt(0) - 65))
-      .join('');
+    return countryFlagEmoji(code);
   }
 }

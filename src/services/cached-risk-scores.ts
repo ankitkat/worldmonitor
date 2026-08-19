@@ -13,6 +13,7 @@ import {
   type CiiScore,
   type StrategicRisk,
 } from '@/generated/client/worldmonitor/intelligence/v1/service_client';
+import { createAbortError, withCallerAbort } from '@/utils/abort';
 
 // ---- Sebuf client ----
 
@@ -136,34 +137,6 @@ let cachedScores: CachedRiskScores | null = null;
 let fetchPromise: Promise<CachedRiskScores | null> | null = null;
 let lastFetchTime = 0;
 const REFETCH_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
-
-function createAbortError(): DOMException {
-  return new DOMException('The operation was aborted.', 'AbortError');
-}
-
-function withCallerAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(createAbortError());
-
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      signal.removeEventListener('abort', onAbort);
-      reject(createAbortError());
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-
-    promise.then(
-      (value) => {
-        signal.removeEventListener('abort', onAbort);
-        resolve(value);
-      },
-      (error) => {
-        signal.removeEventListener('abort', onAbort);
-        reject(error);
-      },
-    );
-  });
-}
 
 async function loadPersistentRiskScores(): Promise<CachedRiskScores | null> {
   const entry = await getPersistentCache<CachedRiskScores>(RISK_CACHE_KEY);

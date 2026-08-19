@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import { escapeHtml } from '@/utils/sanitize';
 import type { PopulationExposure } from '@/types';
-import { formatPopulation } from '@/services/population-exposure';
+import { formatPopulation } from '@/utils/number-format';
 import { t } from '@/services/i18n';
 
 export class PopulationExposurePanel extends Panel {

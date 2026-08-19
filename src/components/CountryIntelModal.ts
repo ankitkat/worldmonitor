@@ -4,7 +4,7 @@
 import { escapeHtml } from '@/utils/sanitize';
 import { t } from '@/services/i18n';
 import { sanitizeUrl } from '@/utils/sanitize';
-import { getCSSColor } from '@/utils';
+import { countryFlagEmoji, getCSSColor } from '@/utils';
 import type { CountryScore } from '@/services/country-instability';
 import type { PredictionMarket } from '@/services/prediction';
 
@@ -72,15 +72,7 @@ export class CountryIntelModal {
   }
 
   private countryFlag(code: string): string {
-    try {
-      return code
-        .toUpperCase()
-        .split('')
-        .map((c) => String.fromCodePoint(0x1f1e6 + c.charCodeAt(0) - 65))
-        .join('');
-    } catch {
-      return '🌍';
-    }
+    return countryFlagEmoji(code);
   }
 
   private levelBadge(level: string): string {

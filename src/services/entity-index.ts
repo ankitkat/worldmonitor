@@ -1,4 +1,5 @@
 import { ENTITY_REGISTRY, type EntityEntry } from '@/config/entities';
+import { escapeRegex } from '@/utils/analysis-constants';
 
 export interface EntityIndex {
   byId: Map<string, EntityEntry>;
@@ -6,10 +7,6 @@ export interface EntityIndex {
   byKeyword: Map<string, Set<string>>;
   bySector: Map<string, Set<string>>;
   byType: Map<string, Set<string>>;
-}
-
-function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 export function buildEntityIndex(entities: EntityEntry[]): EntityIndex {
