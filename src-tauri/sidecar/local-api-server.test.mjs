@@ -121,6 +121,7 @@ async function setupApiDir(files) {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'wm-sidecar-test-'));
   const apiDir = path.join(tempRoot, 'api');
   await mkdir(apiDir, { recursive: true });
+  await writeFile(path.join(tempRoot, 'package.json'), '{"type":"module"}', 'utf8');
 
   await Promise.all(
     Object.entries(files).map(async ([relativePath, source]) => {
@@ -142,6 +143,7 @@ async function setupResourceDirWithUpApi(files) {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'wm-sidecar-resource-test-'));
   const apiDir = path.join(tempRoot, '_up_', 'api');
   await mkdir(apiDir, { recursive: true });
+  await writeFile(path.join(tempRoot, 'package.json'), '{"type":"module"}', 'utf8');
 
   await Promise.all(
     Object.entries(files).map(async ([relativePath, source]) => {
