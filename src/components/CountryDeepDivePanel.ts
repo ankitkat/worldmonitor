@@ -7,9 +7,8 @@ import { getNearbyInfrastructure } from '@/services/related-assets';
 import type { PredictionMarket } from '@/services/prediction';
 import type { AssetType, NewsItem, RelatedAsset } from '@/types';
 import { sanitizeUrl, escapeHtml } from '@/utils/sanitize';
-import { getCSSColor } from '@/utils';
 import { PORTS } from '@/config/ports';
-import { countryFlagEmoji, greatCircleDistanceKm } from '@/utils';
+import { countryFlagEmoji, getCSSColor, greatCircleDistanceKm } from '@/utils';
 import type {
   CountryBriefPanel,
   CountryIntelData,

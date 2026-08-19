@@ -450,7 +450,6 @@ function getChokepointDependentCountries(chokepointId: string): { code: string; 
   return dependencies[chokepointId] || [];
 }
 
-// Haversine distance for chokepoint proximity
 export function buildDependencyGraph(): DependencyGraph {
   if (cachedGraph) return cachedGraph;
 

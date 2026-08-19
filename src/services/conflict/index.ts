@@ -208,8 +208,6 @@ function deriveUcdpClassifications(events: ProtoUcdpEvent[]): Map<string, UcdpCo
   return result;
 }
 
-// ---- Haversine helper (ported exactly from legacy ucdp-events.ts) ----
-
 // ---- AcledEvent interface for deduplication (ported from legacy) ----
 
 interface AcledEvent {

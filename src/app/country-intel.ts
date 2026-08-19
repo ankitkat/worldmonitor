@@ -937,6 +937,6 @@ export class CountryIntelManager implements AppModule {
   }
 
   static toFlagEmoji(code: string): string {
-    return countryFlagEmoji(code);
+    return countryFlagEmoji(code, '🏳️');
   }
 }

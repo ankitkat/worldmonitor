@@ -130,7 +130,6 @@ const TYPE_LABELS: Record<GeoEventType, string> = {
   earthquake: 'seismic activity',
 };
 
-// Haversine distance in km
 // Reverse geocode coordinates to human-readable location
 export function getLocationName(lat: number, lon: number): string {
   // Check conflict zones first (most relevant for convergence)

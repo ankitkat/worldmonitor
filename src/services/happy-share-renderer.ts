@@ -59,9 +59,6 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
 }
 
 /**
- * Draw a rounded rectangle path (does not fill/stroke -- caller does that).
- */
-/**
  * Render a branded 1080x1080 share card from a NewsItem.
  * Text-only (no images) to avoid cross-origin canvas tainting.
  */
