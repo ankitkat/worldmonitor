@@ -29,40 +29,31 @@ export class TechEventsPanel extends Panel {
     this.error = null;
     this.render();
 
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
+    const result = await this.retryFetch(
+      async () => {
         const data = await researchClient.listTechEvents({
           type: '',
           mappable: false,
           days: 180,
           limit: 100,
         });
-        if (!this.element?.isConnected) return;
         if (!data.success) throw new Error(data.error || 'Unknown error');
-
-        this.events = data.events;
-        this.setCount(data.conferenceCount);
-        this.error = null;
-
-        if (this.events.length === 0 && attempt < 2) {
-          this.showRetrying();
-          await new Promise(r => setTimeout(r, 15_000));
-          if (!this.element?.isConnected) return;
-          continue;
-        }
-        break;
-      } catch (err) {
-        if (this.isAbortError(err)) return;
-        if (!this.element?.isConnected) return;
-        if (attempt < 2) {
-          this.showRetrying();
-          await new Promise(r => setTimeout(r, 15_000));
-          if (!this.element?.isConnected) return;
-          continue;
-        }
-        this.error = err instanceof Error ? err.message : 'Failed to fetch events';
-        console.error('[TechEvents] Fetch error:', err);
-      }
+        return data;
+      },
+      {
+        delayMs: 15_000,
+        shouldRetry: data => data.events.length === 0,
+        onValue: data => {
+          this.events = data.events;
+          this.setCount(data.conferenceCount);
+          this.error = null;
+        },
+      },
+    );
+    if (result.status === 'detached' || result.status === 'aborted') return;
+    if (result.status === 'error') {
+      this.error = result.error instanceof Error ? result.error.message : 'Failed to fetch events';
+      console.error('[TechEvents] Fetch error:', result.error);
     }
     this.loading = false;
     this.render();

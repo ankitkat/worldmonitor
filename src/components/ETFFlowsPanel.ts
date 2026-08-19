@@ -47,31 +47,20 @@ export class ETFFlowsPanel extends Panel {
       return;
     }
 
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
+    const result = await this.retryFetch(
+      async () => {
         const client = new MarketServiceClient('', { fetch: (...args) => globalThis.fetch(...args) });
-        this.data = await client.listEtfFlows({});
-        if (!this.element?.isConnected) return;
-        this.error = null;
-
-        if (this.data && this.data.etfs.length === 0 && !this.data.rateLimited && attempt < 2) {
-          this.showRetrying();
-          await new Promise(r => setTimeout(r, 20_000));
-          if (!this.element?.isConnected) return;
-          continue;
-        }
-        break;
-      } catch (err) {
-        if (this.isAbortError(err)) return;
-        if (!this.element?.isConnected) return;
-        if (attempt < 2) {
-          this.showRetrying();
-          await new Promise(r => setTimeout(r, 20_000));
-          if (!this.element?.isConnected) return;
-          continue;
-        }
-        this.error = err instanceof Error ? err.message : 'Failed to fetch';
-      }
+        return client.listEtfFlows({});
+      },
+      {
+        delayMs: 20_000,
+        shouldRetry: data => data.etfs.length === 0 && !data.rateLimited,
+        onValue: data => { this.data = data; this.error = null; },
+      },
+    );
+    if (result.status === 'detached' || result.status === 'aborted') return;
+    if (result.status === 'error') {
+      this.error = result.error instanceof Error ? result.error.message : 'Failed to fetch';
     }
     this.loading = false;
     this.renderPanel();

@@ -141,31 +141,20 @@ export class MacroSignalsPanel extends Panel {
       return true;
     }
 
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
+    const result = await this.retryFetch(
+      async () => {
         const res = await economicClient.getMacroSignals({});
-        if (!this.element?.isConnected) return false;
-        this.data = mapProtoToData(res);
-        this.error = null;
-
-        if (this.data && this.data.unavailable && attempt < 2) {
-          this.showRetrying();
-          await new Promise(r => setTimeout(r, 20_000));
-          if (!this.element?.isConnected) return false;
-          continue;
-        }
-        break;
-      } catch (err) {
-        if (this.isAbortError(err)) return false;
-        if (!this.element?.isConnected) return false;
-        if (attempt < 2) {
-          this.showRetrying();
-          await new Promise(r => setTimeout(r, 20_000));
-          if (!this.element?.isConnected) return false;
-          continue;
-        }
-        this.error = err instanceof Error ? err.message : 'Failed to fetch';
-      }
+        return mapProtoToData(res);
+      },
+      {
+        delayMs: 20_000,
+        shouldRetry: data => Boolean(data.unavailable),
+        onValue: data => { this.data = data; this.error = null; },
+      },
+    );
+    if (result.status === 'detached' || result.status === 'aborted') return false;
+    if (result.status === 'error') {
+      this.error = result.error instanceof Error ? result.error.message : 'Failed to fetch';
     }
     this.loading = false;
     this.renderPanel();
