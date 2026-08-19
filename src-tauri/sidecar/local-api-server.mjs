@@ -2,6 +2,7 @@
 import http, { createServer } from 'node:http';
 import https from 'node:https';
 import dns from 'node:dns/promises';
+import { timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { promisify } from 'node:util';
@@ -1044,9 +1045,17 @@ async function dispatch(requestUrl, req, routes, context) {
   // other local processes, malicious browser scripts, and rogue extensions
   // from accessing the sidecar API without the per-session token.
   const expectedToken = process.env.LOCAL_API_TOKEN;
+  const allowAnonymous = process.env.LOCAL_API_ALLOW_ANONYMOUS === '1';
+  if (!expectedToken && !allowAnonymous) {
+    context.logger.warn(`[local-api] LOCAL_API_TOKEN is not set; rejecting request to ${requestUrl.pathname}`);
+    return json({ error: 'Unauthorized' }, 401);
+  }
   if (expectedToken) {
-    const authHeader = req.headers.authorization || '';
-    if (authHeader !== `Bearer ${expectedToken}`) {
+    const authHeader = Buffer.from(req.headers.authorization || '', 'utf8');
+    const expectedHeader = Buffer.from(`Bearer ${expectedToken}`, 'utf8');
+    const valid = authHeader.length === expectedHeader.length
+      && timingSafeEqual(authHeader, expectedHeader);
+    if (!valid) {
       context.logger.warn(`[local-api] unauthorized request to ${requestUrl.pathname}`);
       return json({ error: 'Unauthorized' }, 401);
     }
@@ -1275,6 +1284,13 @@ async function dispatch(requestUrl, req, routes, context) {
 
 export async function createLocalApiServer(options = {}) {
   const context = resolveConfig(options);
+  if (!process.env.LOCAL_API_TOKEN) {
+    if (process.env.LOCAL_API_ALLOW_ANONYMOUS === '1') {
+      context.logger.warn('[local-api] WARNING: LOCAL_API_ALLOW_ANONYMOUS=1 disables sidecar authentication');
+    } else {
+      context.logger.warn('[local-api] LOCAL_API_TOKEN is not set; auth-gated requests will be rejected');
+    }
+  }
   loadVerboseState(context.dataDir);
   const routes = await buildRouteTable(context.apiDir);
 

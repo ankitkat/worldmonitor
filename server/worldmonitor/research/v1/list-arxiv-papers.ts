@@ -6,6 +6,7 @@
  */
 
 import { XMLParser } from 'fast-xml-parser';
+import type { X2jOptions } from 'fast-xml-parser';
 import { CHROME_UA, clampInt } from '../../../_shared/constants';
 import { cachedFetchJson } from '../../../_shared/redis';
 
@@ -20,11 +21,13 @@ import type {
 
 // ---------- XML Parser ----------
 
+type JPathOrMatcher = Parameters<NonNullable<X2jOptions['isArray']>>[1];
+
 const xmlParser = new XMLParser({
   ignoreAttributes: false, // CRITICAL: arXiv uses attributes for category term, link href/rel
   attributeNamePrefix: '@_',
-  isArray: (_name: string, jpath: string) =>
-    /\.(entry|author|category|link)$/.test(jpath),
+  isArray: (_name: string, jpath: JPathOrMatcher) =>
+    typeof jpath === 'string' && /\.(entry|author|category|link)$/.test(jpath),
 });
 
 // ---------- Fetch ----------

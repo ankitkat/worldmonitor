@@ -9,6 +9,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { createLocalApiServer } from './local-api-server.mjs';
 
+process.env.LOCAL_API_ALLOW_ANONYMOUS = '1';
+
 async function listen(server, host = '127.0.0.1', port = 0) {
   await new Promise((resolve, reject) => {
     const onListening = () => {
@@ -119,6 +121,7 @@ async function setupApiDir(files) {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'wm-sidecar-test-'));
   const apiDir = path.join(tempRoot, 'api');
   await mkdir(apiDir, { recursive: true });
+  await writeFile(path.join(tempRoot, 'package.json'), '{"type":"module"}', 'utf8');
 
   await Promise.all(
     Object.entries(files).map(async ([relativePath, source]) => {
@@ -140,6 +143,7 @@ async function setupResourceDirWithUpApi(files) {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'wm-sidecar-resource-test-'));
   const apiDir = path.join(tempRoot, '_up_', 'api');
   await mkdir(apiDir, { recursive: true });
+  await writeFile(path.join(tempRoot, 'package.json'), '{"type":"module"}', 'utf8');
 
   await Promise.all(
     Object.entries(files).map(async ([relativePath, source]) => {
@@ -988,6 +992,41 @@ test('auth-required behavior unchanged — rejects unauthenticated requests when
       delete process.env.LOCAL_API_TOKEN;
     }
     delete process.env.OLLAMA_API_URL;
+    await app.close();
+    await localApi.cleanup();
+  }
+});
+
+test('rejects auth-gated requests when token is missing by default', async () => {
+  const localApi = await setupApiDir({});
+  const originalToken = process.env.LOCAL_API_TOKEN;
+  const originalAllowAnonymous = process.env.LOCAL_API_ALLOW_ANONYMOUS;
+  delete process.env.LOCAL_API_TOKEN;
+  delete process.env.LOCAL_API_ALLOW_ANONYMOUS;
+
+  const app = await createLocalApiServer({
+    port: 0,
+    apiDir: localApi.apiDir,
+    logger: { log() {}, warn() {}, error() {} },
+  });
+  const { port } = await app.start();
+
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/local-status`);
+    assert.equal(response.status, 401);
+    const body = await response.json();
+    assert.equal(body.error, 'Unauthorized');
+  } finally {
+    if (originalToken !== undefined) {
+      process.env.LOCAL_API_TOKEN = originalToken;
+    } else {
+      delete process.env.LOCAL_API_TOKEN;
+    }
+    if (originalAllowAnonymous !== undefined) {
+      process.env.LOCAL_API_ALLOW_ANONYMOUS = originalAllowAnonymous;
+    } else {
+      delete process.env.LOCAL_API_ALLOW_ANONYMOUS;
+    }
     await app.close();
     await localApi.cleanup();
   }

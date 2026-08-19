@@ -15,8 +15,29 @@ const COUNTRY_NAMES = {
 
 const BOT_UA = /twitterbot|facebookexternalhit|linkedinbot|slackbot|telegrambot|whatsapp|discordbot|redditbot|googlebot/i;
 
+const VARIANT_HOST_MAP = {
+  'tech.worldmonitor.app': 'tech',
+  'finance.worldmonitor.app': 'finance',
+  'happy.worldmonitor.app': 'happy',
+};
+const ALLOWED_HOSTS = new Set([
+  'worldmonitor.app',
+  ...Object.keys(VARIANT_HOST_MAP),
+]);
+const VERCEL_PREVIEW_RE = /^[a-z0-9-]+-[a-z0-9]{8,}\.vercel\.app$/;
+
+function normalizeHost(raw) {
+  return raw.toLowerCase().replace(/:\d+$/, '');
+}
+
+function isAllowedHost(host) {
+  return ALLOWED_HOSTS.has(host) || VERCEL_PREVIEW_RE.test(host);
+}
+
 export default function handler(req, res) {
-  const url = new URL(req.url, `https://${req.headers.host}`);
+  const host = normalizeHost(req.headers.host || '');
+  const baseUrl = `https://${isAllowedHost(host) ? host : 'worldmonitor.app'}`;
+  const url = new URL(req.url, baseUrl);
   const countryCode = (url.searchParams.get('c') || '').toUpperCase();
   const type = url.searchParams.get('t') || 'ciianalysis';
   const ts = url.searchParams.get('ts') || '';
@@ -26,7 +47,6 @@ export default function handler(req, res) {
   const ua = req.headers['user-agent'] || '';
   const isBot = BOT_UA.test(ua);
 
-  const baseUrl = `https://${req.headers.host}`;
   const spaUrl = `${baseUrl}/?c=${countryCode}&t=${type}${ts ? `&ts=${ts}` : ''}`;
 
   // Real users → redirect to SPA

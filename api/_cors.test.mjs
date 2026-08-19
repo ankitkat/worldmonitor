@@ -34,6 +34,13 @@ test('rejects unrelated external origins', () => {
   assert.equal(cors['Access-Control-Allow-Origin'], 'https://worldmonitor.app');
 });
 
+test('rejects crafted origins that only end with the trusted domain', () => {
+  const req = makeRequest('https://evil.com/.worldmonitor.app');
+  assert.equal(isDisallowedOrigin(req), true);
+  const cors = getCorsHeaders(req);
+  assert.equal(cors['Access-Control-Allow-Origin'], 'https://worldmonitor.app');
+});
+
 test('requests without origin remain allowed', () => {
   const req = makeRequest(null);
   assert.equal(isDisallowedOrigin(req), false);
